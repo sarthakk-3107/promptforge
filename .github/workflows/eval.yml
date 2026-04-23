@@ -1,0 +1,79 @@
+name: Eval
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "prompts/**"
+      - "evals/**"
+      - ".github/workflows/eval.yml"
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for API key
+        id: check_key
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "has_key=false" >> $GITHUB_OUTPUT
+            echo "::warning::OPENAI_API_KEY secret is not set; eval suite skipped."
+          else
+            echo "has_key=true" >> $GITHUB_OUTPUT
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.check_key.outputs.has_key == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        if: steps.check_key.outputs.has_key == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+
+      - name: Run eval suite
+        id: eval
+        if: steps.check_key.outputs.has_key == 'true'
+        continue-on-error: true
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PROMPTFORGE_MAX_COST_USD: "0.50"
+        run: |
+          promptforge eval \
+            --suite evals/support_ticket_extraction.yaml \
+            --prompt prompts/extract_ticket.py \
+            --output eval_report.md \
+            --json-output eval_report.json
+
+      - name: Upload JSON report as artifact
+        if: steps.check_key.outputs.has_key == 'true' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: eval_report.json
+          if-no-files-found: ignore
+
+      - name: Post eval report as PR comment
+        if: steps.check_key.outputs.has_key == 'true' && always()
+        uses: peter-evans/create-or-update-comment@v4
+        with:
+          issue-number: ${{ github.event.pull_request.number }}
+          body-path: eval_report.md
+          edit-mode: replace
+
+      - name: Fail job if evals failed
+        if: steps.check_key.outputs.has_key == 'true' && steps.eval.outcome == 'failure'
+        run: exit 1
+

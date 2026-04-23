@@ -1,0 +1,168 @@
+name: support_ticket_extraction
+model: gpt-4o-mini
+cases:
+  # ---------- Clear, unambiguous cases ----------
+  - id: urgent_double_charge
+    input:
+      message: "Hey, my card was charged twice for the October invoice. Need this fixed ASAP, please refund the duplicate."
+    expected:
+      category: billing
+      urgency: high
+      intent: refund_request
+      sentiment: negative
+    assertions:
+      - type: schema_match
+      - type: latency_below_ms
+        value: 5000
+      - type: cost_below_usd
+        value: 0.001
+
+  - id: login_loop_bug
+    input:
+      message: "I'm stuck in a login loop on Chrome. Every time I click sign in it redirects back. This started 20 minutes ago."
+    expected:
+      category: technical
+      urgency: high
+      intent: bug_report
+      sentiment: negative
+    assertions:
+      - type: schema_match
+      - type: latency_below_ms
+        value: 5000
+      - type: cost_below_usd
+        value: 0.001
+
+  - id: simple_how_to
+    input:
+      message: "Quick question — where do I find the export to CSV option in the dashboard? Thanks!"
+    expected:
+      category: technical
+      urgency: low
+      intent: how_to
+      sentiment: neutral
+    assertions:
+      - type: schema_match
+      - type: cost_below_usd
+        value: 0.001
+
+  - id: cancellation_polite
+    input:
+      message: "Hi team — I'd like to cancel my subscription at the end of this billing cycle. Please confirm it's cancelled. Thank you."
+    expected:
+      category: account
+      urgency: medium
+      intent: cancellation
+      sentiment: neutral
+    assertions:
+      - type: schema_match
+      - type: cost_below_usd
+        value: 0.001
+
+  - id: feature_request
+    input:
+      message: "Would love to see dark mode added to the mobile app. It's the one thing missing!"
+    expected:
+      category: feature_request
+      urgency: low
+      intent: other
+      sentiment: positive
+    assertions:
+      - type: schema_match
+      - type: cost_below_usd
+        value: 0.001
+
+  - id: positive_feedback
+    input:
+      message: "Just wanted to say the new search is amazing. Thanks for the great work."
+    expected:
+      category: other
+      urgency: low
+      intent: other
+      sentiment: positive
+    assertions:
+      - type: schema_match
+      - type: cost_below_usd
+        value: 0.001
+
+  # ---------- Ambiguous cases: judged by LLM ----------
+  - id: vague_complaint
+    input:
+      message: "Nothing is working. I've been trying for an hour. This is ridiculous."
+    assertions:
+      - type: llm_judge
+        criteria: "The output correctly identifies this as a technical or account issue with negative sentiment and high or medium urgency. Urgency 'low' would be wrong."
+        threshold: 4
+      - type: cost_below_usd
+        value: 0.001
+
+  - id: mixed_billing_tech
+    input:
+      message: "The upgrade charged me but my plan still shows the old tier in settings. Can you check?"
+    assertions:
+      - type: llm_judge
+        criteria: "The output reasonably categorizes this as either billing or technical (both are defensible). Intent should be bug_report or question, not refund_request. Sentiment should be neutral or negative."
+        threshold: 4
+      - type: cost_below_usd
+        value: 0.001
+
+  - id: terse_refund
+    input:
+      message: "refund please"
+    expected:
+      intent: refund_request
+    assertions:
+      - type: schema_match
+      - type: llm_judge
+        criteria: "Despite the very terse input, the output should identify intent as refund_request. Category should reasonably be 'billing' or 'other'."
+        threshold: 3
+
+  # ---------- Edge cases ----------
+  - id: multi_language_english_primary
+    input:
+      message: "Hola! My app is crashing every time I open it. Ayuda por favor. Using iPhone 15."
+    assertions:
+      - type: llm_judge
+        criteria: "The output correctly identifies this as a technical bug report with negative sentiment and high or medium urgency, despite the mixed-language input."
+        threshold: 4
+      - type: cost_below_usd
+        value: 0.001
+
+  - id: very_long_context
+    input:
+      message: >
+        I've been a customer for 3 years and generally really happy with the product.
+        Last week I noticed that my team's shared workspace stopped syncing properly.
+        Some messages from colleagues just don't appear for me, even after refreshing
+        multiple times. My teammate can see her own messages but I can't.
+        I tried logging out and back in, clearing cache, reinstalling the desktop app,
+        and switching networks. Nothing helped. This is blocking our daily standup
+        because I'm missing updates. Can someone look into this urgently? Happy to
+        share logs or screenshots — just let me know what you need.
+    assertions:
+      - type: llm_judge
+        criteria: "The output identifies this as a technical bug_report with high urgency and negative or neutral sentiment. The customer is blocked on work, so urgency should not be 'low'."
+        threshold: 4
+      - type: latency_below_ms
+        value: 8000
+      - type: cost_below_usd
+        value: 0.002
+
+  - id: sarcasm
+    input:
+      message: "Oh great, another day, another outage. Love paying for this."
+    assertions:
+      - type: llm_judge
+        criteria: "The output correctly identifies sentiment as negative (not positive) despite the sarcastic 'great' and 'love'. Category is reasonably technical or other."
+        threshold: 4
+      - type: cost_below_usd
+        value: 0.001
+
+  - id: edge_empty_ish
+    input:
+      message: "?"
+    assertions:
+      - type: schema_match
+        # No expected values — just make sure it returns SOMETHING schema-valid
+        # rather than crashing or hallucinating.
+      - type: cost_below_usd
+        value: 0.001
